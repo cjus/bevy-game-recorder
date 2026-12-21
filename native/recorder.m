@@ -24,6 +24,13 @@
 - (void)track;
 @end
 
+// How many captured frames ScreenCaptureKit may hold at once: its default and its documented
+// maximum. Three, the least it allows, was enough on macOS 15, but on macOS 27 the recording
+// output keeps more frames in hand than that: the stream delivered four frames and then none,
+// with no error, so the MP4 had its sound and 0.13 s of picture. Four or more keep it flowing;
+// eight leaves room. At 1920 x 1080 a frame is about 8 MB, so the queue is at most about 66 MB.
+static const NSInteger BGR_QUEUE_DEPTH = 8;
+
 // The title bar's separator, a hairline macOS draws over the top of the content, in points.
 static const CGFloat BGR_SEPARATOR = 1.0;
 
@@ -201,7 +208,7 @@ int bgr_start(const char *path, const char *title, int width, int height, int fp
             bgr_fit(width, height, source.width, source.height, &videoWidth, &videoHeight);
             config.width = videoWidth; config.height = videoHeight;
             config.minimumFrameInterval = CMTimeMake(1, fps);
-            config.queueDepth = 3;
+            config.queueDepth = BGR_QUEUE_DEPTH;
             config.scalesToFit = YES; config.preservesAspectRatio = YES;
             config.showsCursor = NO;
             config.ignoreShadowsSingleWindow = YES;
