@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+- Fix a recording with sound but almost no picture on macOS 27: with a capture queue of three frames the stream delivered four frames and then none, without an error. The queue is now eight, ScreenCaptureKit's default and maximum.
+
 ## [0.1.1]
 
 - Build the API docs on docs.rs for Linux. The 0.1.0 build targeted macOS and failed because a dependency's C build script passed Apple compiler flags to Linux's `cc`. No code changes.
