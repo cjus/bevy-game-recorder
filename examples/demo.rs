@@ -10,6 +10,7 @@ struct Status;
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut recording = None;
+    let mut start_after = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--record" if recording.is_none() => {
@@ -18,9 +19,15 @@ fn main() {
                     TITLE,
                 ))
             }
+            "--start-after" if start_after.is_none() => {
+                let seconds = args.next().and_then(|s| s.parse::<f32>().ok());
+                start_after = Some(StartAfter(
+                    seconds.expect("--start-after requires a number of seconds"),
+                ))
+            }
             "--help" => {
                 println!(
-                    "demo [--record output.mp4]\nSpace: stop and save. Escape, window close, ⌘Q or Ctrl+C: save and quit.\nA quiet test tone plays to verify application audio."
+                    "demo [--record output.mp4] [--start-after seconds]\n--start-after holds the recording back for that long, as a game would while it loads.\nSpace: stop and save. Escape, window close, ⌘Q or Ctrl+C: save and quit.\nA quiet test tone plays to verify application audio."
                 );
                 return;
             }
@@ -56,9 +63,24 @@ fn main() {
                 .disable::<TerminalCtrlCHandlerPlugin>(),
         )
         .add_plugins(RecorderPlugin(recording))
-        .add_systems(Startup, setup)
-        .add_systems(Update, animate)
+        .insert_resource(start_after.unwrap_or(StartAfter(0.)))
+        .add_systems(Startup, (setup, hold))
+        .add_systems(Update, (animate, start))
         .run();
+}
+/// How long `--start-after` holds the recording back, in seconds; zero without the flag.
+#[derive(Resource)]
+struct StartAfter(f32);
+/// Holding in `Startup` is early enough: the recorder starts by itself on the third update.
+fn hold(after: Res<StartAfter>, mut recorder: ResMut<Recorder>) {
+    if after.0 > 0. {
+        recorder.hold();
+    }
+}
+fn start(time: Res<Time>, after: Res<StartAfter>, mut recorder: ResMut<Recorder>) {
+    if after.0 > 0. && time.elapsed_secs() >= after.0 {
+        recorder.start();
+    }
 }
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn(Camera2d);

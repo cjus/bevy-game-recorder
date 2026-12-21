@@ -4,6 +4,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+- Add `Recorder::hold()` and `Recorder::start()`: a game can keep the recording from starting by itself and start it when it is ready, so loading stays out of the video.
 - Fix a recording with sound but almost no picture on macOS 27: with a capture queue of three frames the stream delivered four frames and then none, without an error. The queue is now eight, ScreenCaptureKit's default and maximum.
 
 ## [0.1.1]

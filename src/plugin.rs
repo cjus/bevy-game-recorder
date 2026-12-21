@@ -17,10 +17,23 @@ pub struct RecorderPlugin(pub Option<RecordingConfig>);
 #[derive(Resource, Default)]
 pub struct Recorder {
     pub state: Option<RecordingState>,
+    held: bool,
     stop_requested: bool,
     quit_requested: bool,
 }
 impl Recorder {
+    /// Keep the recording from starting until `start()`. Call it before the third update,
+    /// in a `Startup` system for example: after the recording has started it does nothing.
+    /// Use it to leave loading out of the video.
+    pub fn hold(&mut self) {
+        self.held = true;
+    }
+    /// Start the recording that `hold()` kept back; it starts on the next update. The window
+    /// title rule in the README applies at that moment. Without `hold()` it does nothing: the
+    /// recording starts by itself.
+    pub fn start(&mut self) {
+        self.held = false;
+    }
     pub fn stop(&mut self) {
         self.stop_requested = true;
     }
@@ -98,7 +111,7 @@ fn drive_recorder(
         recorder.quit();
     }
     native.frames = native.frames.saturating_add(1);
-    if !native.started && native.frames >= 3 && !windows.is_empty() {
+    if !native.started && !recorder.held && native.frames >= 3 && !windows.is_empty() {
         native.started = true;
         // Quitting before the recording starts never starts it, nor reserves its directory.
         if let Some(config) = native.config.as_ref().filter(|_| !recorder.quit_requested) {
@@ -240,6 +253,48 @@ mod tests {
         let mut staging = output.into_os_string();
         staging.push(".recording");
         assert!(!std::path::Path::new(&staging).exists());
+        assert!(app.should_exit().is_some());
+    }
+    #[test]
+    fn a_held_recording_waits_for_start() {
+        let _turn = one_at_a_time();
+        let mut app = app(None);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().resource_mut::<Recorder>().hold();
+        for _ in 0..6 {
+            app.update();
+        }
+        assert!(!app.world().non_send::<NativeRecorder>().started);
+        app.world_mut().resource_mut::<Recorder>().start();
+        app.update();
+        assert!(app.world().non_send::<NativeRecorder>().started);
+    }
+    #[test]
+    fn holding_after_the_start_changes_nothing() {
+        let _turn = one_at_a_time();
+        let mut app = app(None);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        for _ in 0..4 {
+            app.update();
+        }
+        app.world_mut().resource_mut::<Recorder>().hold();
+        app.update();
+        assert!(app.world().non_send::<NativeRecorder>().started);
+    }
+    #[test]
+    fn quitting_while_held_quits_without_a_recording() {
+        let _turn = one_at_a_time();
+        let output = std::env::temp_dir().join(format!("bgr-held-quit-{}.mp4", std::process::id()));
+        let mut app = app(Some(RecordingConfig::new(&output, "Game")));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().resource_mut::<Recorder>().hold();
+        for _ in 0..4 {
+            app.update();
+        }
+        app.world_mut().resource_mut::<Recorder>().quit();
+        app.update();
+        assert!(app.world().resource::<Recorder>().state.is_none());
+        assert!(app.world().non_send::<NativeRecorder>().session.is_none());
         assert!(app.should_exit().is_some());
     }
     #[test]

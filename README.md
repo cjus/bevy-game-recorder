@@ -19,6 +19,7 @@ This is an early release. See [Status and known limitations](#status-and-known-l
 ```sh
 cargo run --features demo --example demo
 cargo run --features demo --example demo -- --record gameplay.mp4
+cargo run --features demo --example demo -- --record gameplay.mp4 --start-after 5
 ```
 
 Without `--record`, no capture or permission check occurs. The demo animates a square, renders a UI clock/status indicator, and plays a quiet looping 440 Hz tone (`assets/tone.wav`). **Space** stops and saves; **Escape**, window close, **⌘Q** or **Ctrl+C** finalizes then quits. Keep the event loop running while "Stopping" is displayed. The title bar also shows recorder state.
@@ -82,6 +83,8 @@ App::new()
 ```
 
 The plugin expects a primary window with an exact, unique native title at startup, waits three update frames for creation, and verifies the selected native window belongs to the current process. Failure to resolve it fails closed. It does not fall back to a display or another application's window. Install after `DefaultPlugins`. Avoid changing the primary title independently; the recorder appends its visible status, which the player sees and the video doesn't. Add an in-game indicator based on `Recorder.state` if the title bar is hidden (see the demo); it will be in the video.
+
+To leave loading out of the video, call `Recorder::hold()` before the third update (in a `Startup` system, say) and `Recorder::start()` when the game is ready: the recording starts on the next update instead of by itself, and the window's title must be the configured one at that moment. Quitting while held quits without a recording.
 
 Use `ResMut<Recorder>::stop()` to save without quitting, or `quit()` to save and quit. Route **all** game quit/menu actions through `quit()`. Direct `AppExit`, `process::exit`, panic/abort, force quit and signals other than Ctrl+C bypass graceful finalization. The plugin handles the rest of the ways to quit:
 
