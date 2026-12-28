@@ -28,7 +28,11 @@ Default output: the window's content, without its title bar, so the title's reco
 
 ## Permission
 
-Recording needs **Screen & System Audio Recording** permission. The library never requests permission or changes settings itself. To check the current state:
+Recording needs **Screen & System Audio Recording** permission. The library doesn't ask for it unless you do: set `RecordingConfig::request_permission`, and a recording started without the permission brings macOS's own prompt and lists the app in System Settings. That recording still fails, since a new permission takes effect once the app is opened again. `RecordingSession::request_permission()` asks at a moment of your choosing.
+
+macOS shows the prompt at most once for an app, and knows an ad hoc signed app by its exact build, so a rebuilt one may need its old row in System Settings removed before it can be allowed again.
+
+To check the current state:
 
 ```sh
 cargo run --no-default-features --example preflight

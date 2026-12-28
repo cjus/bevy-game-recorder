@@ -173,6 +173,9 @@ static void bgr_fit(int width, int height, double windowWidth, double windowHeig
 
 int bgr_is_main_thread(void) { return [NSThread isMainThread] ? 1 : 0; }
 int bgr_preflight(void) { return CGPreflightScreenCaptureAccess() ? 1 : 0; }
+// Asks macOS for the permission: its own prompt, at most once for an app, and a row for the app in
+// System Settings. It answers at once, before the user has.
+int bgr_request_permission(void) { return CGRequestScreenCaptureAccess() ? 1 : 0; }
 int bgr_start(const char *path, const char *title, int width, int height, int fps, int audio) {
     NSCAssert([NSThread isMainThread], @"recorder must run on main thread");
     // One at a time: the next may start once the last is finished or has failed.
@@ -184,7 +187,7 @@ int bgr_start(const char *path, const char *title, int width, int height, int fp
     current.state = 1;
     bgr_guard_termination();
     if (!CGPreflightScreenCaptureAccess()) {
-        [current fail:@"Screen recording permission is missing. Enable this game/launching terminal in System Settings > Privacy & Security > Screen & System Audio Recording, then restart. No permission was requested automatically."];
+        [current fail:@"Screen recording isn't allowed. In System Settings > Privacy & Security > Screen & System Audio Recording, turn on this app, or the terminal it was started from, then quit and open it again. If it is already on, remove it with the - button first: macOS takes a rebuilt app for a new one."];
         return 0;
     }
     NSString *wanted = [NSString stringWithUTF8String:title];
