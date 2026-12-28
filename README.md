@@ -22,7 +22,7 @@ cargo run --features demo --example demo -- --record gameplay.mp4
 cargo run --features demo --example demo -- --record gameplay.mp4 --start-after 5
 ```
 
-Without `--record`, no capture or permission check occurs. The demo animates a square, renders a UI clock/status indicator, and plays a quiet looping 440 Hz tone (`assets/tone.wav`). **Space** stops and saves; **Escape**, window close, **⌘Q** or **Ctrl+C** finalizes then quits. Keep the event loop running while "Stopping" is displayed. The title bar also shows recorder state.
+Without `--record`, no capture or permission check occurs. The demo animates a square, renders a UI clock/status indicator, and plays a quiet looping 440 Hz tone (`assets/tone.wav`). **Space** stops and saves; **R** then records again, to `gameplay-2.mp4` and so on; **Escape**, window close, **⌘Q** or **Ctrl+C** finalizes then quits. Keep the event loop running while "Stopping" is displayed. The title bar also shows recorder state.
 
 Default output: the window's content, without its title bar, so the title's recorder state and macOS's capture indicator stay out of the video; in the content's shape when recording starts, as large as fits in 1920×1080 (a window with 1440×900 points of content records 1730×1080, with no black bands), at most 30 fps, SDR H.264 MP4, stereo 48 kHz application audio. Apple controls bitrate and audio codec selection. Output dimensions stay fixed across window resizing and full screen, which the crop follows, with aspect ratio preserved. The window's rounded bottom corners show as small black corners. Recording is timestamped media with potentially variable frame cadence, not guaranteed constant-frame-rate output. A delayed frame does not remove elapsed time.
 
@@ -86,6 +86,8 @@ The plugin expects a primary window with an exact, unique native title at startu
 
 To leave loading out of the video, call `Recorder::hold()` before the third update (in a `Startup` system, say) and `Recorder::start()` when the game is ready: the recording starts on the next update instead of by itself, and the window's title must be the configured one at that moment. Quitting while held quits without a recording.
 
+To start a recording while the game runs, from a menu say, call `Recorder::record(RecordingConfig::new(path, title))`, with `RecorderPlugin(None)` or once the plugin's own recording is over. It works as often as you like, one recording at a time and a new file for each, and returns `false` while another is unfinished. The recorder puts the window's title back to the configured one first, since the last recording left its status there.
+
 Use `ResMut<Recorder>::stop()` to save without quitting, or `quit()` to save and quit. Route **all** game quit/menu actions through `quit()`. Direct `AppExit`, `process::exit`, panic/abort, force quit and signals other than Ctrl+C bypass graceful finalization. The plugin handles the rest of the ways to quit:
 
 - **Window close**: automatic window destruction and automatic exit must be disabled as above. Other windows' close handling remains your responsibility.
@@ -94,7 +96,7 @@ Use `ResMut<Recorder>::stop()` to save without quitting, or `quit()` to save and
 
 While a recording is starting or stopping, the plugin asks for frames (`RequestRedraw`), so a reactive update mode keeps polling it.
 
-`Recorder.state` exposes Starting, Recording, Stopping, Finished or Failed(error); None means disabled. Check failures and surface them to players. Stopping is nonblocking. Start/finalization times out after 30 seconds of polling, reports failure, and preserves partial output rather than claiming success. There is one recording session per process; restart to record again.
+`Recorder.state` exposes Starting, Recording, Stopping, Finished or Failed(error); None means that nothing has been recorded. Check failures and surface them to players. Stopping is nonblocking. Start/finalization times out after 30 seconds of polling, reports failure, and preserves partial output rather than claiming success. A process makes one recording at a time; the next can start once the last is Finished or Failed.
 
 ### Without Bevy
 
@@ -138,7 +140,7 @@ References:
 **Known limitations**:
 
 - macOS 15+ only. Non-macOS stubs return an error from `start()`, but only macOS builds are tested.
-- One recording session per process.
+- One recording at a time in a process.
 - The window's rounded bottom corners show as small black corners.
 - A game started as a background job of a non-interactive shell inherits SIGINT ignored, so Ctrl+C can't save the recording. A terminal's foreground job, or `set -m`, is fine.
 - Force quit, `kill -9`, panics and direct `AppExit` can't finalize the MP4.

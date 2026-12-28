@@ -9,15 +9,18 @@ struct Moving;
 struct Status;
 fn main() {
     let mut args = std::env::args().skip(1);
+    let mut takes = Takes::default();
     let mut recording = None;
     let mut start_after = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--record" if recording.is_none() => {
-                recording = Some(RecordingConfig::new(
-                    args.next().expect("--record requires an output.mp4 path"),
-                    TITLE,
-                ))
+                let output = args.next().expect("--record requires an output.mp4 path");
+                recording = Some(RecordingConfig::new(&output, TITLE));
+                takes = Takes {
+                    first: Some(output.into()),
+                    made: 1,
+                };
             }
             "--start-after" if start_after.is_none() => {
                 let seconds = args.next().and_then(|s| s.parse::<f32>().ok());
@@ -27,7 +30,7 @@ fn main() {
             }
             "--help" => {
                 println!(
-                    "demo [--record output.mp4] [--start-after seconds]\n--start-after holds the recording back for that long, as a game would while it loads.\nSpace: stop and save. Escape, window close, ⌘Q or Ctrl+C: save and quit.\nA quiet test tone plays to verify application audio."
+                    "demo [--record output.mp4] [--start-after seconds]\n--start-after holds the recording back for that long, as a game would while it loads.\nSpace: stop and save. R: record again, to output-2.mp4 and so on. Escape, window close, ⌘Q or Ctrl+C: save and quit.\nA quiet test tone plays to verify application audio."
                 );
                 return;
             }
@@ -64,8 +67,9 @@ fn main() {
         )
         .add_plugins(RecorderPlugin(recording))
         .insert_resource(start_after.unwrap_or(StartAfter(0.)))
+        .insert_resource(takes)
         .add_systems(Startup, (setup, hold))
-        .add_systems(Update, (animate, start))
+        .add_systems(Update, (animate, start, record_again))
         .run();
 }
 /// How long `--start-after` holds the recording back, in seconds; zero without the flag.
@@ -80,6 +84,32 @@ fn hold(after: Res<StartAfter>, mut recorder: ResMut<Recorder>) {
 fn start(time: Res<Time>, after: Res<StartAfter>, mut recorder: ResMut<Recorder>) {
     if after.0 > 0. && time.elapsed_secs() >= after.0 {
         recorder.start();
+    }
+}
+/// The recordings made in this run: `--record`'s file, and how many there have been.
+#[derive(Resource, Default)]
+struct Takes {
+    first: Option<std::path::PathBuf>,
+    made: u32,
+}
+/// R records again once the last recording is over, to `gameplay-2.mp4` after `gameplay.mp4`.
+fn record_again(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut takes: ResMut<Takes>,
+    mut recorder: ResMut<Recorder>,
+) {
+    let Some(first) = takes
+        .first
+        .clone()
+        .filter(|_| keys.just_pressed(KeyCode::KeyR))
+    else {
+        return;
+    };
+    let take = takes.made + 1;
+    let name = first.file_stem().unwrap_or_default().to_string_lossy();
+    let output = first.with_file_name(format!("{name}-{take}.mp4"));
+    if recorder.record(RecordingConfig::new(output, TITLE)) {
+        takes.made = take;
     }
 }
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
@@ -126,7 +156,7 @@ fn animate(
     }
     for mut text in &mut text {
         **text = format!(
-            "BEVY GAME RECORDER | {:.1}s\n{}\nSpace: save   Esc: save and quit",
+            "BEVY GAME RECORDER | {:.1}s\n{}\nSpace: save   R: record again   Esc: save and quit",
             time.elapsed_secs(),
             recorder
                 .state
