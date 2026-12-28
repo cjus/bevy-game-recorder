@@ -23,6 +23,10 @@ pub struct RecordingConfig {
     pub fps: u32,
     /// Capture this application's final OS audio mix, never the microphone.
     pub audio: bool,
+    /// Ask macOS for the Screen & System Audio Recording permission when it is missing as the
+    /// recording starts ([`RecordingSession::request_permission`]). Off by default. That
+    /// recording still fails, since a new permission takes effect once the app is opened again.
+    pub request_permission: bool,
 }
 impl RecordingConfig {
     pub fn new(output: impl Into<PathBuf>, window_title: impl Into<String>) -> Self {
@@ -33,6 +37,7 @@ impl RecordingConfig {
             height: 1080,
             fps: 30,
             audio: true,
+            request_permission: false,
         }
     }
     pub fn validate(&self) -> Result<(), String> {
@@ -57,6 +62,10 @@ impl RecordingConfig {
         Ok(())
     }
 }
+/// Why a recording can't start without the permission, and what to do about it.
+#[cfg(target_os = "macos")]
+const PERMISSION_MISSING: &str = "Screen recording isn't allowed. In System Settings > Privacy & Security > Screen & System Audio Recording, turn on this app, or the terminal it was started from, then quit and open it again. If it is already on, remove it with the - button first: macOS takes a rebuilt app for a new one.";
+
 /// Native asynchronous lifecycle. Only `Finished` means MP4 finalization succeeded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecordingState {
@@ -85,6 +94,7 @@ pub struct RecordingSession {
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn bgr_preflight() -> i32;
+    fn bgr_request_permission() -> i32;
     fn bgr_is_main_thread() -> i32;
     fn bgr_start(
         path: *const std::ffi::c_char,
@@ -113,6 +123,21 @@ impl RecordingSession {
             false
         }
     }
+    /// Asks macOS for the permission to record, and returns whether the app has it already. macOS
+    /// shows its own prompt, at most once for an app, and lists the app in System Settings under
+    /// Privacy & Security > Screen & System Audio Recording. It doesn't wait for the user's
+    /// answer, and a new permission takes effect once the app is opened again.
+    pub fn request_permission() -> bool {
+        #[cfg(target_os = "macos")]
+        // SAFETY: the CoreGraphics request has no arguments or ownership requirements.
+        unsafe {
+            bgr_request_permission() != 0
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
     pub fn start(config: &RecordingConfig) -> Result<Self, String> {
         config.validate()?;
         #[cfg(not(target_os = "macos"))]
@@ -123,8 +148,10 @@ impl RecordingSession {
             if unsafe { bgr_is_main_thread() } == 0 {
                 return Err("Recording must start on the macOS main thread".into());
             }
-            if !Self::permission_available() {
-                return Err("Enable the game/launching terminal in System Settings > Privacy & Security > Screen & System Audio Recording and restart. Permission was not requested automatically.".into());
+            if !Self::permission_available()
+                && !(config.request_permission && Self::request_permission())
+            {
+                return Err(PERMISSION_MISSING.into());
             }
             let output = std::path::absolute(&config.output).map_err(|e| e.to_string())?;
             if output.exists() {
@@ -278,6 +305,10 @@ impl Drop for RecordingSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_permission_is_asked_for_only_when_the_game_says_so() {
+        assert!(!RecordingConfig::new("game.mp4", "Game").request_permission);
+    }
     #[test]
     fn native_progress_wins_over_stale_polling_deadline() {
         let late = std::time::Duration::from_secs(60);

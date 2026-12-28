@@ -4,6 +4,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+- Add `RecordingConfig::request_permission` (off by default) and `RecordingSession::request_permission()`: ask macOS for the Screen & System Audio Recording permission, so its prompt appears and the app is listed in System Settings. The message shown without the permission now says what to do for a rebuilt app too.
 - Add `Recorder::record()`: start a recording while the game runs, as often as wanted, one at a time. `RecordingSession::start()` no longer refuses a second recording once the first is finished or has failed. The demo records again with **R**.
 - Add `Recorder::hold()` and `Recorder::start()`: a game can keep the recording from starting by itself and start it when it is ready, so loading stays out of the video.
 - Fix a recording with sound but almost no picture on macOS 27: with a capture queue of three frames the stream delivered four frames and then none, without an error. The queue is now eight, ScreenCaptureKit's default and maximum.
