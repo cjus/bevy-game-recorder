@@ -90,6 +90,32 @@ int main(void) {
         session.state = 5;
         assert([NSApp.delegate applicationShouldTerminate:NSApp] == NSTerminateNow);
         assert(bgr_take_quit_request() == 0);
+
+        // One recording at a time, and another once the last is over. No window has this title,
+        // so none of these reaches a capture, with or without permission.
+        const char *path = "/nonexistent/capture.mp4", *title = "No window has this title";
+        for (int unfinished = 1; unfinished <= 3; unfinished++) {
+            BGRSession *kept = [BGRSession new]; kept.state = unfinished;
+            session = kept;
+            assert(bgr_start(path, title, 1920, 1080, 30, 1) == -1);
+            assert(session == kept && bgr_state() == unfinished); // Left as it was.
+        }
+        for (int over = 4; over <= 5; over++) {
+            BGRSession *last = [BGRSession new]; last.state = over;
+            session = last;
+            assert(bgr_start(path, title, 1920, 1080, 30, 1) == 0);
+            assert(session != last && bgr_state() == 5); // A session of its own, with its own failure.
+            NSString *why = session.error;
+            assert(why.length > 0 && last.error == nil);
+            // What the last recording's callbacks still say is about the last recording.
+            session.state = 2;
+            [last recordingOutputDidStartRecording:token];
+            [last recordingOutputDidFinishRecording:token];
+            [last fail:@"late error"];
+            drain();
+            assert(bgr_state() == 2 && [session.error isEqualToString:why]);
+        }
+
         // The video takes the content's shape, as large as fits, with even sides.
         int w, h;
         bgr_fit(1920, 1080, 1600, 900, &w, &h);

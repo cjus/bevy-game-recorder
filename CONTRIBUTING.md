@@ -28,6 +28,8 @@ Passing the automated checks doesn't prove a playable recording. Changes to the 
 6. Quit with **Escape**, the window's close button, **⌘Q**, the Dock's **Quit** and **Ctrl+C** in the launching terminal, during both Starting and Recording: each shows Stopping, then quits with a playable MP4 or an explicit failure, never a false Finished. A second Ctrl+C exits at once.
 7. Try denied or revoked permission, an existing output file, an unwritable or missing parent directory, and a full volume: errors are visible, existing files are untouched and staging is recoverable.
 
+8. Record, press **Space**, wait for Finished, then press **R** and record again, twice: every MP4 plays with its own picture and sound, the title says REC each time, and ⌘Q during the last one still saves it.
+
 Mention which of these you ran in your pull request. Keep test recordings out of the repository; `*.mp4` is ignored.
 
 ## Releasing

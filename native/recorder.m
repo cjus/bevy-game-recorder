@@ -50,7 +50,9 @@ static CGRect bgr_content(CGSize frame, CGRect layout) {
     self.error = message;
     self.state = 5;
     [self stopTracking];
-    if (self.stream) [self.stream stopCaptureWithCompletionHandler:^(NSError *e) { (void)e; }];
+    // The block keeps this session, and so its stream, until the capture has stopped: another
+    // recording may replace the session meanwhile (bgr_start).
+    if (self.stream) [self.stream stopCaptureWithCompletionHandler:^(NSError *e) { (void)e; (void)self; }];
 }
 - (void)stop {
     self.stopRequested = YES;
@@ -115,6 +117,7 @@ static CGRect bgr_content(CGSize frame, CGRect layout) {
     dispatch_async(dispatch_get_main_queue(), ^{ [self fail:error.localizedDescription]; });
 }
 @end
+// The recording being made, or the last one made: replaced when another starts (bgr_start).
 static BGRSession *session;
 
 // -[NSApplication terminate:] (⌘Q, the Dock's Quit, logout) asks the delegate's
@@ -172,36 +175,40 @@ int bgr_is_main_thread(void) { return [NSThread isMainThread] ? 1 : 0; }
 int bgr_preflight(void) { return CGPreflightScreenCaptureAccess() ? 1 : 0; }
 int bgr_start(const char *path, const char *title, int width, int height, int fps, int audio) {
     NSCAssert([NSThread isMainThread], @"recorder must run on main thread");
-    if (session) return -1;
-    session = [BGRSession new];
-    session.state = 1;
+    // One at a time: the next may start once the last is finished or has failed.
+    if (session && session.state < 4) return -1;
+    // The blocks below keep to the session they were made for. One that is answered late, after
+    // its recording failed and another began, must not touch the new one.
+    BGRSession *current = [BGRSession new];
+    session = current;
+    current.state = 1;
     bgr_guard_termination();
     if (!CGPreflightScreenCaptureAccess()) {
-        [session fail:@"Screen recording permission is missing. Enable this game/launching terminal in System Settings > Privacy & Security > Screen & System Audio Recording, then restart. No permission was requested automatically."];
+        [current fail:@"Screen recording permission is missing. Enable this game/launching terminal in System Settings > Privacy & Security > Screen & System Audio Recording, then restart. No permission was requested automatically."];
         return 0;
     }
     NSString *wanted = [NSString stringWithUTF8String:title];
     NSInteger windowID = 0;
     int matches = 0;
     for (NSWindow *window in NSApp.windows) {
-        if ([window.title isEqualToString:wanted] && window.isVisible) { windowID = window.windowNumber; session.window = window; matches++; }
+        if ([window.title isEqualToString:wanted] && window.isVisible) { windowID = window.windowNumber; current.window = window; matches++; }
     }
-    if (matches != 1) { [session fail:@"Expected exactly one visible game window with the configured title."]; return 0; }
+    if (matches != 1) { [current fail:@"Expected exactly one visible game window with the configured title."]; return 0; }
     NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
     [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *content, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (session.state != 1) return; // Discovery may finish after cancellation.
-            if (error) { [session fail:error.localizedDescription]; return; }
+            if (current.state != 1) return; // Discovery may finish after cancellation.
+            if (error) { [current fail:error.localizedDescription]; return; }
             SCWindow *target = nil;
             for (SCWindow *window in content.windows) {
                 if (window.windowID == windowID && window.owningApplication.processID == getpid()) { target = window; break; }
             }
-            if (!target) { [session fail:@"Game window is unavailable for capture."]; return; }
+            if (!target) { [current fail:@"Game window is unavailable for capture."]; return; }
             SCContentFilter *filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:target];
             SCStreamConfiguration *config = [SCStreamConfiguration new];
             // The content only: the title bar, with its state and macOS's capture indicator, stays
             // in the window for the player and out of the video (#6).
-            CGRect content = session.window ? bgr_content(session.window.frame.size, session.window.contentLayoutRect) : CGRectNull;
+            CGRect content = current.window ? bgr_content(current.window.frame.size, current.window.contentLayoutRect) : CGRectNull;
             CGSize source = CGRectIsNull(content) ? target.frame.size : content.size;
             if (!CGRectIsNull(content)) config.sourceRect = content;
             int videoWidth, videoHeight;
@@ -217,23 +224,23 @@ int bgr_start(const char *path, const char *title, int width, int height, int fp
             config.captureMicrophone = NO;
             config.sampleRate = 48000; config.channelCount = 2;
             config.captureDynamicRange = SCCaptureDynamicRangeSDR;
-            session.config = config;
-            session.stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:session];
-            __weak BGRSession *tracked = session;
-            session.resizeObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidResizeNotification object:session.window queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            current.config = config;
+            current.stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:current];
+            __weak BGRSession *tracked = current;
+            current.resizeObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidResizeNotification object:current.window queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 (void)note;
                 [tracked track];
             }];
             SCRecordingOutputConfiguration *recording = [SCRecordingOutputConfiguration new];
             recording.outputURL = url; recording.videoCodecType = AVVideoCodecTypeH264; recording.outputFileType = AVFileTypeMPEG4;
-            session.output = [[SCRecordingOutput alloc] initWithConfiguration:recording delegate:session];
+            current.output = [[SCRecordingOutput alloc] initWithConfiguration:recording delegate:current];
             NSError *attachError = nil;
-            if (![session.stream addRecordingOutput:session.output error:&attachError]) { [session fail:attachError.localizedDescription]; return; }
-            [session.stream startCaptureWithCompletionHandler:^(NSError *e) {
+            if (![current.stream addRecordingOutput:current.output error:&attachError]) { [current fail:attachError.localizedDescription]; return; }
+            [current.stream startCaptureWithCompletionHandler:^(NSError *e) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    if (e) [session fail:e.localizedDescription];
+                    if (e) [current fail:e.localizedDescription];
                     // A timed-out/dropped owner must never leave a late start running.
-                    else if (session.state == 5) [session.stream stopCaptureWithCompletionHandler:^(NSError *ignored) { (void)ignored; }];
+                    else if (current.state == 5) [current.stream stopCaptureWithCompletionHandler:^(NSError *ignored) { (void)ignored; (void)current; }];
                 });
             }];
         });

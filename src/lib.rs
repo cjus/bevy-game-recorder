@@ -72,7 +72,8 @@ impl RecordingState {
     }
 }
 
-/// One recording per process. Use from the macOS main thread only.
+/// One recording at a time in a process: the next can start once this one is terminal. Use from
+/// the macOS main thread only.
 /// Poll while the event loop continues running; stop is asynchronous.
 pub struct RecordingSession {
     output: PathBuf,
@@ -156,7 +157,9 @@ impl RecordingSession {
             };
             if result != 0 {
                 let _ = std::fs::remove_dir(&staging);
-                return Err("Only one recording session is supported per process".into());
+                return Err(
+                    "Another recording is still being made or saved in this process".into(),
+                );
             }
             Ok(Self {
                 output,
